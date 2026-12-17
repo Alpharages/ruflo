@@ -198,17 +198,23 @@ export function nextSeq(path: string): number {
     // If we started mid-file the first fragment may be a partial line — drop it.
     const lines = text.split(/\r?\n/).filter(l => l.trim());
     const candidates = start > 0 && lines.length > 1 ? lines.slice(1) : lines;
-    for (let i = candidates.length - 1; i >= 0; i--) {
+    // Lab patch: take the highest seq in the window, not the last line's. A merged
+    // peer envelope can be the last line with a lower seq than our own last one;
+    // reusing our seq makes peers' per-origin cursors skip the new event silently.
+    // ponytail: window-only max; exact only while our latest seq is inside the 64 KB tail.
+    let max = -1;
+    for (const line of candidates) {
       try {
-        const e = JSON.parse(candidates[i]);
-        if (typeof e.seq === 'number') return e.seq + 1;
-      } catch { /* keep scanning upward for the last parseable line */ }
+        const e = JSON.parse(line);
+        if (typeof e.seq === 'number' && e.seq > max) max = e.seq;
+      } catch { /* skip unparseable line */ }
     }
+    if (max >= 0) return max + 1;
   } catch { /* fall through to the exact full-read path */ }
   // Fallback: whole-file parse (rare — huge single line, or a tail with no seq).
   const env = readEnvelopes(path);
   if (env.length === 0) return 1;
-  return (env[env.length - 1].seq ?? env.length) + 1;
+  return Math.max(0, ...env.map(e => Number(e.seq) || 0)) + 1;
 }
 
 /** Window within which a fresh PeerHello is suppressed as a duplicate (heartbeat, not spam). */

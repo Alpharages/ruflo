@@ -283,6 +283,15 @@ describe('agentbbs — dedup + seq optimizations (ADR-164, PeerHello spam fix)',
     expect(nextSeq(p)).toBe(61);
   });
 
+  it('nextSeq: a lower-seq peer envelope as the last line does not reuse our own seq', () => {
+    const p = join(dir, 'room-foreign-last.jsonl');
+    const line = (id: string, seq: number, origin: string) => JSON.stringify({ envelopeId: id, roomId: 'r', seq, msgType: 'X', payload: {}, timestamp: new Date().toISOString(), origin }) + '\n';
+    appendFileSync(p, line('a1', 112, 'A'));
+    appendFileSync(p, line('a2', 113, 'A'));
+    appendFileSync(p, line('b1', 111, 'B')); // merged from a peer, lower seq, now the last line
+    expect(nextSeq(p)).toBe(114);
+  });
+
   it('lastPeerHelloMs: most-recent PeerHello timestamp, ignoring other msgTypes', () => {
     const p = join(dir, 'room-hello.jsonl');
     expect(lastPeerHelloMs(p)).toBe(-Infinity); // no file
